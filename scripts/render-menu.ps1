@@ -204,7 +204,7 @@ Row '[M]' 'Memoria do servidor (RAM)'   'Cyan'  ''    ''                        
 Row '[R]' 'Distancias (visao/simulacao)' 'Cyan' ''    ''                           ''
 Row '[F]' 'Areas forcadas: ligar/desligar' 'Cyan' ''  ''                           ''
 Row '[B]' 'Bot AFK (farms sem jogador)' 'Cyan'  ''    ''                           ''
-Row '[N]' 'Syncthing sem Docker (servico)' 'Cyan' ''  ''                           ''
+Row '[N]' 'Syncthing: instalar/atualizar' 'Cyan' ''  ''                           ''
 NL
 P '  ' ; P '[P]' 'Yellow' ; P ' PRIMEIROS PASSOS' 'White' ; P '  (instalar do zero / conectar outro PC)' 'DarkGray'; NL
 P '  ' ; P '[0]' 'DarkGray'; P ' Sair' 'DarkGray'; NL

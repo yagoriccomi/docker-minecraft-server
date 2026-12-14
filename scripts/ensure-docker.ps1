@@ -16,6 +16,16 @@ if (-not (Get-Process -Name 'Docker Desktop')) {
         Write-Host '[ERRO] Docker Desktop nao encontrado. Use a opcao [X] para instalar.' -ForegroundColor Red
         exit 1
     }
+    # Docker Desktop fechado de mau jeito deixa um engine.sock orfao que o Windows nao deixa abrir
+    # nem apagar; ao abrir de novo ele falha com "initializing Secrets Engine ... rename ...
+    # engine.sock.stale: Nao e possivel o acesso ao arquivo pelo sistema". Renomear a PASTA funciona
+    # (o Docker recria uma vazia); nada de valor fica nela, so o socket.
+    $se = Join-Path $env:LOCALAPPDATA 'docker-secrets-engine'
+    if (Test-Path (Join-Path $se 'engine.sock')) {
+        $novo = '{0}.stale-{1:yyyyMMdd-HHmmss}' -f $se, (Get-Date)
+        Rename-Item $se (Split-Path $novo -Leaf)
+        if (-not (Test-Path $se)) { Write-Host "Socket antigo do Docker movido para $novo" -ForegroundColor DarkGray }
+    }
     Write-Host 'Abrindo o Docker Desktop (so e preciso no PC que hospeda)...' -ForegroundColor Cyan
     Start-Process $ddExe
 }
