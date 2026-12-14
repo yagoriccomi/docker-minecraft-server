@@ -164,7 +164,7 @@ Alguém já tem o mundo e você vai se conectar. **Roteiro no menu: opção `P` 
 | **7 · Console (RCON)** | Console para digitar comandos no servidor (`list`, `seed`, `op`, etc). |
 | **8 · Painel Syncthing** | Abre `http://localhost:8384` no navegador. |
 | **S · Syncthing: ligar/desligar** | O Syncthing é mantido **sempre no ar** por um guardião. Esta é a **única** forma de desligá-lo de propósito (pede para digitar `DESLIGAR`). Religa pela mesma opção — ou automaticamente ao **Jogar**. |
-| **N · Syncthing sem Docker** | Instala, reinstala ou remove o Syncthing como **serviço do Windows** (pede admin). Detalhes em [Syncthing sem Docker](#-syncthing-sem-docker-serviço-do-windows). |
+| **N · Syncthing: instalar/atualizar** | Instala, atualiza, **repara o caminho** ou remove o Syncthing como **serviço do Windows** (pede admin). Detalhes em [Syncthing sem Docker](#-syncthing-sem-docker-serviço-do-windows). |
 | **9 · Reiniciar** | Reinicia só o Minecraft. |
 | **X · Instalar dependências** | Baixa e instala **Docker, Git e Tailscale** (via `winget`) e agenda o sync e o backup diário (igual à opção `A`). |
 | **A · Agendar sync/backup/vigia** | Só agenda as tarefas: **sync a cada 30 min**, **backup diário às 22:00** (guarda 3) e o **vigia de rede** (a cada 1 min). Não reinstala nada. |
@@ -332,12 +332,36 @@ o mundo** → remove o container `syncthing` → backup em `syncthing_config.bak
 um scan completo da pasta (a 1ª vez relê ~2 GB). **Qualquer falha volta sozinha ao container.**
 Registro em `logs/sync-service.log`; o log do Syncthing fica em `logs/syncthing/`.
 
+**Instalar:** menu → **`N`** → digite `INSTALAR` → aceite o pedido de admin do Windows. Pronto: o
+serviço sobe sozinho com o Windows a partir daí.
+
+**Atualizar / reparar:** menu → **`N`** → **`R`** (ou `scripts\install-sync-service.ps1` como admin).
+Use quando:
+- a versão fixada no script mudou (a tela da `N` mostra *"desatualizado"*): troca os binários em `bin/`;
+- a **pasta do projeto mudou de lugar** (ex.: `D:\Server-Minecraft` → `C:\Servidores\Server-Minecraft`).
+  O serviço guarda o caminho absoluto do `shawl.exe`; com a pasta movida ele não sobe mais e o
+  Windows registra *"O sistema não pode encontrar o arquivo especificado"* a cada tentativa. A tela da
+  `N` avisa em vermelho; o `R` recria o serviço na pasta atual, corrige o caminho do mapa no
+  `config.xml` e as permissões, mantendo o **mesmo Device ID**.
+
+Já como serviço, o `R` **não abre o Docker** (só o usaria para voltar ao container se algo falhar).
+
+Conferir: `Get-Service MinecraftP2P-Syncthing` deve mostrar `Running`; o painel em
+`http://localhost:8384` mostra os PCs conectados e a pasta *Atualizada*.
+
 **Para voltar ao Docker:** opção **`N`** → **`D`** (ou `scripts\install-sync-service.ps1
 -Desinstalar`): remove o serviço e o firewall, devolve o `config.xml` ao formato do container e
 sobe o `compose.sync.yaml` de novo.
 
 > ⚠️ Nunca rode o serviço e o container ao mesmo tempo: os dois têm o **mesmo Device ID**. O
 > instalador remove o container, e o guardião remove qualquer container `syncthing` que reapareça.
+
+**Docker Desktop não abre ("initializing Secrets Engine … engine.sock.stale: Não é possível o acesso
+ao arquivo pelo sistema"):** sobrou um `engine.sock` órfão em
+`%LOCALAPPDATA%\docker-secrets-engine\` que o Windows não deixa abrir nem apagar. A opção **`1`**
+(`scripts/ensure-docker.ps1`) já resolve sozinha: antes de abrir o Docker, renomeia essa pasta para
+`docker-secrets-engine.stale-<data>` e o Docker cria uma nova. Na janela de erro, clique **Quit** —
+**nunca** *Reset to factory defaults* (apaga imagens, containers e volumes).
 
 ### 📡 Vigia de rede e trava do host
 Procurar o servidor na porta 25565 só enxerga quem está **online**. Se o host cai da rede com o

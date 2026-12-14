@@ -17,6 +17,11 @@
 #      (menu, guardiao e SSH sem admin) e abre o firewall so para Tailscale e rede local;
 #   6. sobe, confere saude, Device ID e scan da pasta. Qualquer falha -> volta ao container.
 #
+# Atualizar/reparar (opcao N > R): troca os binarios se a versao mudou e, se a pasta do projeto
+# mudou de lugar (ex.: D:\Server-Minecraft -> C:\Servidores\Server-Minecraft), recria o servico
+# apontando para a pasta atual e corrige o caminho do mapa no config.xml. Ja como servico, o
+# Docker nao e aberto (so seria usado para voltar ao container se der erro).
+#
 # Uso:  install-sync-service.ps1              -> instala/migra (pede admin)
 #       install-sync-service.ps1 -Desinstalar -> volta ao container do compose.sync.yaml
 #       install-sync-service.ps1 -Verificar   -> so baixa e confere os binarios (sem admin)
@@ -134,7 +139,13 @@ function Wait-Saude([int]$TimeoutSec = 120) {
 }
 
 function Get-MeuId {
-    try { Connect-Syncthing; return (Invoke-Syncthing '/system/status').myID } catch { return $null }
+    try { Connect-Syncthing; return (Invoke-Syncthing '/system/status').myID } catch { }
+    # Servico parado (ex.: caminho antigo): le o ID direto das chaves em syncthing_config\.
+    try {
+        $id = (& $stExe device-id "--home=$cfgDir" 2>$null | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and $id -match '^[A-Z0-9]{7}(-[A-Z0-9]{7}){7}$') { return $id }
+    } catch { }
+    return $null
 }
 
 # Instalacao do zero: cria a pasta do mundo (o assistente P so pareia uma pasta que ja existe).
@@ -160,8 +171,25 @@ function Test-PastaPronta {
 }
 
 # ---------------- servico ----------------
+# Caminho do exe registrado no servico (ImagePath). Vazio se nao instalado.
+function Get-CaminhoServico {
+    try { return [string](Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$servico" -ErrorAction Stop).ImagePath } catch { return '' }
+}
+
+# O servico aponta para a pasta atual do projeto? (falso = a pasta foi movida/renomeada)
+function Test-CaminhoServico {
+    $c = Get-CaminhoServico
+    return [bool]($c -and $c.StartsWith($shawlExe, [StringComparison]::OrdinalIgnoreCase))
+}
+
 function New-ServicoSync {
     if (-not (Test-Path $stLogDir)) { New-Item -ItemType Directory -Path $stLogDir | Out-Null }
+    if ((Get-SyncService) -and -not (Test-CaminhoServico)) {
+        Write-Log ('servico apontava para outro caminho ({0}); recriando em {1}.' -f (Get-CaminhoServico), $root) 'Yellow'
+        Invoke-Nativo 'sc.exe' @('delete', $servico) | Out-Null
+        $limite = (Get-Date).AddSeconds(30)
+        while ((Get-SyncService) -and (Get-Date) -lt $limite) { Start-Sleep -Milliseconds 500 }
+    }
     if (-not (Get-SyncService)) {
         Invoke-Nativo $shawlExe @('add', '--name', $servico, '--restart', '--restart-delay', '10000',
             '--stop-timeout', '30000', '--no-log-cmd', '--log-dir', $stLogDir, '--cwd', $cfgDir,
@@ -233,12 +261,13 @@ function Install-Servico {
     # Reinstalando com versao nova: o exe em uso nao pode ser trocado (o guardiao religa se falhar).
     if ($modoAntes -eq 'servico' -and -not (Test-Binarios)) { Stop-Service -Name $servico -Force }
     Install-Binarios                                  # falha aqui = nada foi tocado ainda
-    $temDocker = Confirm-Docker
+    # Ja como servico nao ha container para remover: nao abre o Docker (so no erro, para voltar).
+    $temDocker = if ($modoAntes -eq 'servico') { $false } else { Confirm-Docker }
     $doContainer = $temDocker -and [bool](Get-SyncContainerState)
     $idAntes = $null
     if ($modoAntes -eq 'servico' -or $doContainer) {
         $idAntes = Get-MeuId
-        if (-not $idAntes) { throw 'o Syncthing atual nao responde na API: ligue-o (opcao S) e rode de novo' }
+        if (-not $idAntes) { throw 'nao consegui ler o Device ID atual (nem pela API nem por syncthing_config\): ligue o Syncthing (opcao S) e rode de novo' }
         Write-Log "Device ID atual: $idAntes"
     }
     $doZero = -not (Test-Path $cfgXml)
@@ -249,7 +278,11 @@ function Install-Servico {
     try {
         if (Suspend-WorldSaves) { Write-Log 'Minecraft rodando neste PC: mundo congelado durante a migracao.' 'Yellow' }
 
-        if ($modoAntes -eq 'servico') { Stop-Service -Name $servico -Force; (Get-SyncService).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60)) }
+        if ($modoAntes -eq 'servico') {
+            if (-not (Test-CaminhoServico)) { Write-Log "servico com caminho antigo: $(Get-CaminhoServico)" 'Yellow' }
+            Stop-Service -Name $servico -Force -ErrorAction SilentlyContinue
+            (Get-SyncService).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
+        }
         if ($temDocker) { Remove-ContainerSync }
 
         if (-not $doZero) {
@@ -273,6 +306,7 @@ function Install-Servico {
             Remove-ServicoSync
             if ($backup) { Copy-Item (Join-Path $backup 'config.xml') $cfgXml -Force }
             # Volta para o container sempre que houver Docker e config (tambem se era uma reinstalacao).
+            if (-not $temDocker -and -not $doZero) { try { $temDocker = Confirm-Docker } catch { $temDocker = $false } }
             if ($temDocker -and -not $doZero) { Start-ContainerSync; Write-Log 'de volta ao container do Syncthing.' 'Yellow' }
             else { Write-Log 'sem Docker para voltar: rode a opcao N de novo depois de corrigir o erro acima.' 'Yellow' }
             throw
@@ -318,8 +352,14 @@ function Show-Menu {
     Write-Host ''
     if ((Get-SyncMode) -eq 'servico') {
         Write-Host ("Instalado: servico $servico ({0})." -f (Get-SyncService).Status) -ForegroundColor Green
+        if (-not (Test-CaminhoServico)) {
+            Write-Host ('[ATENCAO] O servico aponta para outra pasta: {0}' -f (Get-CaminhoServico)) -ForegroundColor Red
+            Write-Host '          A pasta do projeto mudou de lugar e o servico nao sobe. Use [R] para reparar.' -ForegroundColor Red
+        }
+        $v = if (Test-Binarios) { "$SYNCTHING_VERSAO (atual)" } else { "desatualizado -> $SYNCTHING_VERSAO" }
+        Write-Host "Syncthing: $v" -ForegroundColor DarkGray
         Write-Host ''
-        Write-Host '  [R] Reinstalar / atualizar'
+        Write-Host '  [R] Reinstalar / atualizar / reparar caminho'
         Write-Host '  [D] Desinstalar (voltar ao container do Docker)'
         $op = (Read-Host '  Opcao (ENTER cancela)').Trim()
         if ($op -match '^[rR]$') { return Invoke-Elevado @() }
