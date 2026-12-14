@@ -119,6 +119,10 @@ function Set-ConfigSync([string]$PastaDados, [string]$Gui) {
     $t = [IO.File]::ReadAllText($cfgXml)
     $t = [regex]::Replace($t, '(<folder id="minecraft-data"[^>]*?\spath=")[^"]*(")', { param($m) $m.Groups[1].Value + $PastaDados + $m.Groups[2].Value })
     $t = [regex]::Replace($t, '(<gui\b[^>]*>\s*<address>)[^<]*(</address>)', { param($m) $m.Groups[1].Value + $Gui + $m.Groups[2].Value })
+    # Os scripts falam com a API por http://localhost:8384; com TLS o painel redireciona para https
+    # com certificado proprio e o PowerShell recusa (status, guardiao e checagem de host ficam cegos).
+    # O painel so ouve em localhost/rede do container, entao TLS ali nao protege nada.
+    $t = [regex]::Replace($t, '(<gui\b[^>]*?\stls=")true(")', { param($m) $m.Groups[1].Value + 'false' + $m.Groups[2].Value })
     [IO.File]::WriteAllText($cfgXml, $t, (New-Object Text.UTF8Encoding $false))
 }
 
