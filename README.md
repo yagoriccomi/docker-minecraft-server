@@ -320,7 +320,8 @@ troca o container por um **serviço do Windows**, `MinecraftP2P-Syncthing`:
   [shawl](https://github.com/mtkennerly/shawl) + recuperação do serviço) e o guardião cuida do resto.
 - **Menor privilégio:** roda com a conta virtual `NT SERVICE\MinecraftP2P-Syncthing` (sem senha, sem
   admin), com permissão só em `data/`, `syncthing_config/`, `bin/` e `logs/syncthing/`. O painel passa
-  a ouvir só em `127.0.0.1:8384`, e o firewall libera as portas 22000/21027 só para o Tailscale
+  a ouvir só em `127.0.0.1:8384`, sem TLS (os scripts usam `http://`;
+  com TLS ligado no painel o status e a checagem de host ficam sem resposta), e o firewall libera as portas 22000/21027 só para o Tailscale
   (`100.64.0.0/10`) e a rede local. Usuários comuns podem ligar/desligar o serviço (menu, guardião
   e SSH funcionam sem admin).
 - **Binários verificados:** Syncthing **v2.1.1** e shawl **v1.9.0** são baixados para `bin/` com
